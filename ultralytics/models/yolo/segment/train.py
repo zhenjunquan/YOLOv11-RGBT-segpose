@@ -74,4 +74,4 @@ class SegmentationTrainer(yolo.detect.DetectionTrainer):
 
     def plot_metrics(self):
         """Plots training/val metrics."""
-        plot_results(file=self.csv, segment=True, on_plot=self.on_plot)  # save results.png
+        plot_results(file=self.csv, Trusegment=e, on_plot=self.on_plot)  # save results.png

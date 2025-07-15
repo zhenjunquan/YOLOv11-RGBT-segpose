@@ -164,6 +164,70 @@ def verify_image_label(args):
         msg = f"{prefix}WARNING ⚠️ {im_file}: ignoring corrupt image/label: {e}"
         return [None, None, None, None, None, nm, nf, ne, nc, msg]
 
+def verify_image_label_seg_pose(args):
+    """Verify one image-label pair (for detection + segmentation + pose)."""
+    im_file, lb_file, prefix, keypoint, num_cls, nkpt, ndim = args
+    nm, nf, ne, nc = 0, 0, 0, 0
+    msg, segments, keypoints = '', [], None
+
+    try:
+        # --- Verify image ---
+        im = Image.open(im_file)
+        im.verify()  # PIL verify
+        shape = exif_size(im)  # (width, height)
+        shape = (shape[1], shape[0])  # to (h, w)
+        assert shape[0] > 9 and shape[1] > 9, f"image size {shape} < 10 pixels"
+        assert im.format.lower() in IMG_FORMATS, f"invalid image format {im.format}"
+
+        # Fix corrupt JPG (no EOI marker)
+        if im.format.lower() in ('jpg', 'jpeg'):
+            with open(im_file, 'rb') as f:
+                f.seek(-2, 2)
+                if f.read() != b'\xff\xd9':
+                    ImageOps.exif_transpose(Image.open(im_file)).save(im_file, 'JPEG', subsampling=0, quality=100)
+                    msg = f'{prefix}WARNING ⚠️ {im_file}: corrupt JPEG restored and saved'
+
+        # --- Verify label ---
+        if os.path.isfile(lb_file):
+            nf = 1  # label file found
+            with open(lb_file) as f:
+                lines = f.read().strip().splitlines()
+            if len(lines):
+                lb_split = [x.split() for x in lines]
+                lb = []
+                segments = []
+
+                for entry in lb_split:
+                    if len(entry) < (1 + 4 + nkpt * ndim):  # cls + bbox + keypoints
+                        continue
+                    cls, box = entry[0], entry[1:5]
+                    kpts = entry[5:5 + nkpt * ndim]
+                    seg = entry[5 + nkpt * ndim:]
+                    lb.append([cls] + box + kpts)
+                    segments.append(np.array(seg, dtype=np.float32).reshape(-1, 2) if len(seg) >= 6 else [])  # ensure valid polygon
+
+                if not lb:
+                    ne = 1  # empty label
+                    return [None, None, None, None, None, nm, nf, ne, nc, f'{prefix}WARNING ⚠️ {im_file}: no valid labels']
+
+                lb = np.array(lb, dtype=np.float32)
+                keypoints = lb[:, 5:5 + nkpt * ndim].reshape(-1, nkpt, ndim)
+                lb = lb[:, :5]  # only cls + box
+            else:
+                ne = 1  # empty file
+                return [None, None, None, None, None, nm, nf, ne, nc, f'{prefix}WARNING ⚠️ {im_file}: label file is empty']
+        else:
+            nm = 1  # label file missing
+            lb = np.zeros((0, 5), dtype=np.float32)
+
+        return im_file, lb, shape, segments, keypoints, nm, nf, ne, nc, msg
+
+    except Exception as e:
+        nc = 1
+        msg = f'{prefix}WARNING ⚠️ {im_file}: ignoring corrupt image/label: {e}'
+        return [None, None, None, None, None, nm, nf, ne, nc, msg]
+
+
 
 def visualize_image_annotations(image_path, txt_path, label_map):
     """

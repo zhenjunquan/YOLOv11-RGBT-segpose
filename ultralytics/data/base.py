@@ -107,7 +107,7 @@ class BaseDataset(Dataset):
         single_cls=False,
         classes=None,
         fraction=1.0,
-            use_simotm="RGB"
+        use_simotm="RGB"
     ):
         """Initialize BaseDataset with given configuration and options."""
         super().__init__()

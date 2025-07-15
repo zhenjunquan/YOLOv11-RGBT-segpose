@@ -560,6 +560,7 @@ class BaseTrainer:
                 "segment",
                 "pose",
                 "obb",
+                "segpose"
             }:
                 data = check_det_dataset(self.args.data)
                 if "yaml_file" in data:

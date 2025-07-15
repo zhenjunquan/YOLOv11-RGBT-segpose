@@ -74,6 +74,7 @@ from ultralytics.nn.modules import (
     WorldDetect,
     v10Detect, DetectDeepDBB, DetectWDBB, DetectV8, DetectAux,
     Detect_LSCD, Segment_LSCD, Pose_LSCD, OBB_LSCD,
+    SegmentPose,
 )
 
 from ultralytics.utils import DEFAULT_CFG_DICT, DEFAULT_CFG_KEYS, LOGGER, colorstr, emojis, yaml_load
@@ -85,6 +86,7 @@ from ultralytics.utils.loss import (
     v8OBBLoss,
     v8PoseLoss,
     v8SegmentationLoss,
+    v8SegmentationPoseLoss,
 )
 from ultralytics.utils.ops import make_divisible
 from ultralytics.utils.plotting import feature_visualization
@@ -114,6 +116,7 @@ V10_DETECT_CLASS = (v10Detect,)
 SEGMENT_CLASS = (Segment, )
 POSE_CLASS = (Pose, Pose_LSCD,)
 OBB_CLASS = (OBB, OBB_LSCD,)
+SEGPOSE_CLASS = (SegmentPose,)
 C3K2_CLASS = (C3k2)
 
 
@@ -355,7 +358,7 @@ class DetectionModel(BaseModel):
 
         # Build strides
         m = self.model[-1]  # Detect()
-        if isinstance(m, (DETECT_CLASS + SEGMENT_CLASS + POSE_CLASS + OBB_CLASS + V10_DETECT_CLASS)):  # includes all Detect subclasses like Segment, Pose, OBB, WorldDetect
+        if isinstance(m, (DETECT_CLASS + SEGMENT_CLASS + POSE_CLASS + OBB_CLASS + V10_DETECT_CLASS + SEGPOSE_CLASS)):  # includes all Detect subclasses like Segment, Pose, OBB, WorldDetect
             # s = 256  # 2x min stride
             s = 256  # 2x min stride
             m.inplace = self.inplace
@@ -366,7 +369,7 @@ class DetectionModel(BaseModel):
                     return self.forward(x)[:3]
                 if self.end2end:
                     return self.forward(x)["one2many"]
-                return self.forward(x)[0] if isinstance(m, SEGMENT_CLASS + POSE_CLASS + OBB_CLASS) else self.forward(x)
+                return self.forward(x)[0] if isinstance(m, SEGMENT_CLASS + POSE_CLASS + OBB_CLASS + SEGPOSE_CLASS) else self.forward(x)
 
             m.stride = torch.tensor([s / x.shape[-2] for x in _forward(torch.zeros(1, ch, s, s))])  # forward
             self.stride = m.stride
@@ -463,6 +466,39 @@ class PoseModel(DetectionModel):
     def init_criterion(self):
         """Initialize the loss criterion for the PoseModel."""
         return v8PoseLoss(self)
+
+class SegmentationPoseModel(DetectionModel):
+    """YOLO model for joint segmentation and pose estimation."""
+
+    def __init__(self, cfg="yolo11n-segpose.yaml", ch=3, nc=None, data_kpt_shape=(None, None), verbose=True):
+        """
+        Args:
+            cfg: model yaml path or dict
+            ch: input channels (default=3)
+            nc: number of classes
+            data_kpt_shape: (num_keypoints, dims), e.g. (17, 3)
+        """
+        # 加载 config 文件
+        if not isinstance(cfg, dict):
+            cfg = yaml_model_load(cfg)  # 支持传入 yaml 文件路径
+
+        # 若 kpt_shape 需要覆盖
+        if any(data_kpt_shape) and list(data_kpt_shape) != list(cfg["kpt_shape"]):
+            LOGGER.info(f"Overriding model.yaml kpt_shape={cfg['kpt_shape']} with kpt_shape={data_kpt_shape}")
+            cfg["kpt_shape"] = data_kpt_shape
+
+        super().__init__(cfg=cfg, ch=ch, nc=nc, verbose=verbose)
+
+    def init_criterion(self):
+        """Initialize the loss function for segmentation + pose tasks."""
+        return v8SegmentationPoseLoss(self)
+    
+    def _predict_augment(self, x):
+        """Perform augmentations on input image x and return augmented inference."""
+        LOGGER.warning(
+        f'WARNING ⚠️ {self.__class__.__name__} has not supported augment inference yet! Now using single-scale inference instead.'
+        )
+        return self._predict_once(x)
 
 
 class ClassificationModel(BaseModel):
@@ -1213,7 +1249,7 @@ def parse_model(d, ch, verbose=True):  # model_dict, input_channels(3)
             c2 = ch[f[0]]
 #-------------------------------------------------- YOLOv13 end------------------------------------------------------
             # print(args,c2)
-        elif m in ((WorldDetect,ImagePoolingAttn) + DETECT_CLASS + V10_DETECT_CLASS + SEGMENT_CLASS + POSE_CLASS + OBB_CLASS):
+        elif m in ((WorldDetect,ImagePoolingAttn) + DETECT_CLASS + V10_DETECT_CLASS + SEGMENT_CLASS + POSE_CLASS + OBB_CLASS + SEGPOSE_CLASS):
             args.append([ch[x] for x in f])
             if m in SEGMENT_CLASS:
                 args[2] = make_divisible(min(args[2], max_channels) * width, 8)

@@ -182,13 +182,21 @@ class DetectionValidator(BaseValidator):
 
     def get_stats(self):
         """Returns metrics statistics and results dictionary."""
-        stats = {k: torch.cat(v, 0).cpu().numpy() for k, v in self.stats.items()}  # to numpy
-        self.nt_per_class = np.bincount(stats["target_cls"].astype(int), minlength=self.nc)
-        self.nt_per_image = np.bincount(stats["target_img"].astype(int), minlength=self.nc)
-        stats.pop("target_img", None)
-        if len(stats) and stats["tp"].any():
-            self.metrics.process(**stats)
-        return self.metrics.results_dict
+        if isinstance(self.stats, dict):
+            stats = {k: torch.cat(v, 0).cpu().numpy() for k, v in self.stats.items()}  # to numpy
+            self.nt_per_class = np.bincount(stats["target_cls"].astype(int), minlength=self.nc)
+            self.nt_per_image = np.bincount(stats["target_img"].astype(int), minlength=self.nc)
+            stats.pop("target_img", None)
+            if len(stats) and stats["tp"].any():
+                self.metrics.process(**stats)
+            return self.metrics.results_dict
+
+        elif isinstance(self.stats, list):
+            stats = [torch.cat(x, 0).cpu().numpy() for x in zip(*self.stats)]  # to numpy
+            if len(stats) and stats[0].any():
+                self.metrics.process(*stats)
+            self.nt_per_class = np.bincount(stats[-1].astype(int), minlength=self.nc)  # number of targets per class
+            return self.metrics.results_dict
 
     def print_results(self):
         """Prints training/validation set metrics per class."""

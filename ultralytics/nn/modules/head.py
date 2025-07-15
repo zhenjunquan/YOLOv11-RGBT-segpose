@@ -1347,3 +1347,91 @@ class OBB_LSCD(Detect_LSCD):
         return dist2rbox(self.dfl(bboxes), self.angle, self.anchors.unsqueeze(0), dim=1) * self.strides
 
 #------------------------------------------------------------ From 魔鬼面具  (https://github.com/z1069614715/objectdetection_script) ------------------------------------------------
+
+# 修改时间 2025年7月7日19:15:40 zhen
+class SegmentPose(Detect):
+    """YOLOv8 Head for joint segmentation and keypoint detection (pose)."""
+    def __init__(self, nc=80, kpt_shape=(17, 3), nm=32, npr=256, ch=()):
+        """
+        Args:
+            nc: number of classes
+            kpt_shape: (num_keypoints, keypoint_dims), e.g. (17, 3) for (x, y, visible)
+            nm: number of mask coefficients (per-pixel mask encoding dimension)
+            npr: number of mask prototype channels
+            ch: list of channels from previous layers (usually P3, P4, P5)
+        """
+        super().__init__(nc, ch)
+        # self.detect = Detect.forward  # for clarity
+        # self.kpt_shape = kpt_shape
+        self.kpt_shape = kpt_shape
+        self.nk = kpt_shape[0] * kpt_shape[1]
+        self.nm = nm
+        self.npr = npr
+
+        # Mask prototype head (only from first FPN level)
+        self.proto = Proto(ch[0], self.npr, self.nm)
+        self.detect = Detect.forward
+
+        # Mask coefficient prediction heads from multiple FPN levels
+        c4 = max(ch[0] // 4, self.nm)
+        self.cv4 = nn.ModuleList([
+            nn.Sequential(
+                Conv(x, c4, 3),
+                Conv(c4, c4, 3),
+                nn.Conv2d(c4, self.nm, 1)
+            ) for x in ch
+        ])
+
+        # Keypoint coefficient prediction heads
+        c5 = max(ch[0] // 4, self.nk)
+        self.cv5 = nn.ModuleList([
+            nn.Sequential(
+                Conv(x, c5, 3),
+                Conv(c5, c5, 3),
+                nn.Conv2d(c5, self.nk, 1)
+            ) for x in ch
+        ])
+
+    def forward(self, x):
+        """Forward pass. Returns: (detections, mask_coeffs, proto, keypoints)"""
+
+        """Return model outputs and mask coefficients if training, otherwise return outputs and mask coefficients."""
+        p = self.proto(x[0])  # mask protos
+        bs = p.shape[0]  # batch size
+
+        mc = torch.cat([self.cv4[i](x[i]).view(bs, self.nm, -1) for i in range(self.nl)], 2)  # mask coefficients
+        kpt = torch.cat([self.cv5[i](x[i]).view(bs, self.nk, -1) for i in range(self.nl)], -1)  # (bs, 17*3, h*w)
+        x = self.detect(self, x)
+        if self.training:
+            return x, mc, p, kpt
+        pred_kpt = self.kpts_decode(bs, kpt)
+        if self.export:
+            # 导出模型：合并 x + mc + pred_kpt，返回 proto
+            out = torch.cat([x, mc, pred_kpt], dim=1)
+            return out, p
+        else:
+            # 非导出模式：x 是 tuple，分别拿 x[0] 与 x[1]
+            out = torch.cat([x[0], mc, pred_kpt], dim=1)
+            aux = (x[1], mc, p, kpt)
+            return out, aux
+
+    def kpts_decode(self, bs, kpts):
+        """
+        Decodes raw keypoints prediction into real coordinates.
+        Args:
+            bs: batch size
+            kpts: shape [bs, nk, num_positions]
+        Returns:
+            Decoded keypoints, shape [bs, nk, num_positions]
+        """
+        ndim = self.kpt_shape[1]
+        y = kpts.clone()
+
+        if ndim == 3:
+            y[:, 2::3] = y[:, 2::3].sigmoid()  # visible confidence
+
+        y[:, 0::ndim] = (y[:, 0::ndim] * 2.0 + (self.anchors[0] - 0.5)) * self.strides
+        y[:, 1::ndim] = (y[:, 1::ndim] * 2.0 + (self.anchors[1] - 0.5)) * self.strides
+
+        return y
+

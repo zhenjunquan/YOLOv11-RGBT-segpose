@@ -1,5 +1,5 @@
 # Ultralytics requirements
-# Usage: pip install -r requirements.txt
+# Usage: uv pip install -r requirements.txt --proxy=172.31.32.1:7890
 
 # Base ----------------------------------------
 matplotlib>=3.2.2
