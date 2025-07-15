@@ -8,10 +8,10 @@ if __name__ == '__main__':
     model.train(data='dataset/segpose13.yaml',
                 cache=False,
                 imgsz=640,
-                epochs=2,
-                batch=4,
-                close_mosaic=5,
-                workers=2,
+                epochs=100,
+                batch=16,
+                close_mosaic=10,
+                workers=8,
                 device='0',
                 optimizer='SGD',  # using SGD
                 # resume='', # last.pt path

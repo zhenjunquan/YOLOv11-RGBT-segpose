@@ -2283,12 +2283,11 @@ def plot_images(
         if len(cls) > 0:
             idx = batch_idx == i
             classes = cls[idx].astype("int")
-            # labels = confs is None
+            labels = confs is None
 
             if len(bboxes):
                 boxes = bboxes[idx]
-                labels = bboxes.shape[1] == 4  # labels if no conf column
-                conf = None if labels else bboxes[idx, 4]  # check for confidence presence (label vs pred)
+                conf = confs[idx] if confs is not None else None  # check for confidence presence (label vs pred)
                 if len(boxes):
                     if boxes[:, :4].max() <= 1.1:  # if normalized with tolerance 0.1
                         boxes[..., [0, 2]] *= w  # scale to pixels
